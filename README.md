@@ -26,6 +26,19 @@ Two modes, pick one per tablet:
 
 ---
 
+## Status
+
+- `standard\` — exercised end-to-end on a LAVA S91 (LT4901), Android 15 build
+  `15/AP3A.240905.015.A2/1792774800`: block applied, verified before/after reboot and online;
+  re-checked after the Safe-Mode prep and after factory resets.
+- `permanent\` — the full procedure (unlock -> Magisk patch -> overlay.d hook -> two real factory
+  resets with Wi-Fi during setup) was executed and verified manually on the same tablet. The
+  one-shot automation in `permanent\permanent_tablet.ps1` mirrors those exact steps and screens
+  and is parse-checked, but its first full run on another tablet should be watched: any halt prints
+  one red `!!! STOP: <reason>` line and writes `last-run-<serial>.log` next to the script.
+
+---
+
 ## How the lock works (what you're removing)
 
 The tablet is enrolled through **Google zero-touch enrollment**: the serial/IMEI is registered by the

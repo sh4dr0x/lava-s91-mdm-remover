@@ -13,12 +13,11 @@
   Side effects (accepted for "permanent" tablets): bootloader unlocked (orange warning at boot),
   Play Integrity fails -> banking/UPI apps refuse, Widevine L3 (Netflix SD only), system updates off.
 
-  Requirements (Windows PC):
-    - usbipd-win installed            (winget install dorssel.usbipd-win)
-    - WSL2 with Linux fastboot        (inside WSL: sudo apt install android-tools-fastboot,
-                                       or point -WslFastboot at a platform-tools-latest-linux fastboot)
-    - Windows adb                     (Android SDK platform-tools)
-    - -WslDistro <name> selects a specific WSL distro (default: your default distro)
+  Requirements: Windows 10/11 PC + USB cable + internet. Nothing to install by hand:
+    - Android platform-tools (adb + fastboot) are downloaded automatically if missing
+    - the MediaTek USB driver for the fastboot interface is installed automatically from the
+      Microsoft Update Catalog (signed) the first time - one Windows UAC prompt to accept
+    - DirtyFrag / KernelSU / Magisk APKs are downloaded automatically and SHA-256 verified
 
   Flow:
     Phase 0  wait adb, check model LT4901, require no Device Owner, confirm prompt
@@ -31,13 +30,11 @@
     Phase 7  cleanup tmp files -> reboot -> verify again -> network ON -> SUCCESS
 #>
 param(
-    [string]$AdbPath = "",
-    [string]$WslDistro = "",
-    [string]$UsbipdPath = "",
-    [string]$WslFastboot = ""
+    [string]$AdbPath = ""
 )
 
 $ErrorActionPreference = 'Continue'
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
 try {
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
     $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -48,11 +45,7 @@ if (-not $scriptDir) { $scriptDir = (Get-Location).Path }
 $script:LogFile = $null
 $script:AdbExe = $null
 $script:Serial = $null
-if (-not $UsbipdPath) { $UsbipdPath = (Join-Path $env:ProgramFiles 'usbipd-win\usbipd.exe') }
-if (-not $WslFastboot) { $WslFastboot = 'fastboot' }
-$script:Usbipd = $UsbipdPath
-$script:WslDistro = $WslDistro
-$script:WslFastbootExe = $WslFastboot
+$script:FastbootExe = $null
 $script:Slot = 'a'
 
 function Say([string]$msg, [string]$color = 'Gray') {
@@ -86,6 +79,55 @@ function AdbPush([string]$local, [string]$remote) {
 function Write-Sh([string]$path, [string]$text) {
     $t = $text -replace "`r`n", "`n"
     [System.IO.File]::WriteAllText($path, $t, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+
+# ---------- tools & dependencies (downloaded automatically, SHA-256 verified) ----------
+
+$script:Deps = @{
+    'DirtyFrag-v1.19.apk'         = @('https://github.com/mitschud/DirtyFrag/releases/download/v1.19/DirtyFrag-v1.19.apk', 'c764fc7e653b0a3fd770a6f42e6363650b4aa1f5e1f09702f25ab18b087972f4')
+    'KernelSU_v3.3.2-release.apk' = @('https://github.com/tiann/KernelSU/releases/download/v3.3.2/KernelSU_v3.3.2_32767-release.apk', '6ec8cf9be90b88328e9298702b43be42c1d12f8843c34dddf8de6bee38115790')
+    'Magisk-v31.1.apk'            = @('https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk', '89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7')
+}
+
+function Get-FileSha256([string]$path) {
+    return (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLower()
+}
+
+function Ensure-Dep([string]$name) {
+    $dest = Join-Path $scriptDir $name
+    if (-not $script:Deps.ContainsKey($name)) { Fail "internal error: unknown dependency $name" }
+    $meta = $script:Deps[$name]
+    if (Test-Path -LiteralPath $dest) {
+        if ((Get-FileSha256 $dest) -eq $meta[1]) { return $dest }
+        Say "  $name has an unexpected hash - downloading it again..." 'Yellow'
+    }
+    Say "Downloading $name ..."
+    try { Invoke-WebRequest -Uri $meta[0] -OutFile $dest -UseBasicParsing -ErrorAction Stop } catch { Fail "download of $name failed: $($_.Exception.Message)" }
+    if ((Get-FileSha256 $dest) -ne $meta[1]) { Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue; Fail "$name failed the SHA-256 check - run the script again (internet problem?)." }
+    return $dest
+}
+
+function Ensure-PlatformTools {
+    # finds adb.exe on this PC; if there is none, downloads Android platform-tools into <script>\tools\
+    $cands = @()
+    if ($AdbPath) { $cands += $AdbPath }
+    $cands += (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe')
+    $cands += (Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk\platform-tools\adb.exe')
+    $g = Get-Command adb.exe -ErrorAction SilentlyContinue
+    if ($g) { $cands += $g.Source }
+    foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
+    $toolsDir = Join-Path $scriptDir 'tools'
+    $adbExe = Join-Path $toolsDir 'platform-tools\adb.exe'
+    if (-not (Test-Path -LiteralPath $adbExe)) {
+        Say "Android platform-tools (adb) not found on this PC - downloading (~10 MB)..."
+        New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+        $zip = Join-Path $env:TEMP 'platform-tools-latest-windows.zip'
+        try { Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip' -OutFile $zip -UseBasicParsing -ErrorAction Stop } catch { Fail "platform-tools download failed: $($_.Exception.Message)" }
+        try { Expand-Archive -LiteralPath $zip -DestinationPath $toolsDir -Force -ErrorAction Stop } catch { Fail "platform-tools extract failed: $($_.Exception.Message)" }
+    }
+    if (-not (Test-Path -LiteralPath $adbExe)) { Fail "platform-tools download did not produce adb.exe." }
+    return $adbExe
 }
 
 # ---------- UI automation helpers ----------
@@ -211,62 +253,63 @@ function Wait-AndroidBooted([int]$sec = 150) {
     return $false
 }
 
-# ---------- WSL fastboot helpers (usbipd-win + kali fastboot) ----------
+# ---------- Windows fastboot helpers (platform-tools fastboot.exe + MediaTek USB driver) ----------
 
-function To-WslPath([string]$win) {
-    $p = $win -replace '\\', '/'
-    if ($p -match '^([A-Za-z]):/(.*)$') { return '/mnt/' + $Matches[1].ToLower() + '/' + $Matches[2] }
-    return $p
-}
-
-function WslFb {
-    $a = @($args)
-    $w = @()
-    if ($script:WslDistro) { $w += @('-d', $script:WslDistro) }
-    $w += @('-u', 'root', '--', $script:WslFastbootExe)
-    $all = $w + $a
-    $o = & wsl.exe @all 2>&1
+function Fb {
+    $out = & $script:FastbootExe @args 2>&1
     $res = @()
-    foreach ($x in $o) { $res += "$x" }
+    foreach ($o in $out) { $res += "$o" }
     return ($res -join "`n")
 }
 
-function Get-FastbootLine {
-    $txt = (& $script:Usbipd list 2>&1) -join "`n"
-    foreach ($l in ($txt -split "`r?`n")) { if ($l -match '0e8d:201c') { return $l } }
-    return $null
+function Install-FastbootDriver {
+    # Signed MediaTek "Android ADB Interface" driver package for USB\VID_0E8D&PID_201C (WinUSB + the
+    # Android interface GUID, so Windows fastboot.exe can talk to it). From the Microsoft Update Catalog.
+    # Installed once; later runs skip this because fastboot devices already answers.
+    $cab = Join-Path $env:TEMP 'lava_s91_mtk_driver.cab'
+    $url = 'https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2016/07/20896854_0c68721e8170c38c9f8055949befbe082f5ee981.cab'
+    $sha = 'bcebf41bfc2c081544cc3ce4ebdc0b8d890f6411c1d2b925dc2f6b6a0ccd6c5b'
+    if (-not ((Test-Path -LiteralPath $cab) -and ((Get-FileSha256 $cab) -eq $sha))) {
+        Say "  downloading the MediaTek USB driver (~8 MB) from the Microsoft Update Catalog..."
+        try { Invoke-WebRequest -Uri $url -OutFile $cab -UseBasicParsing -ErrorAction Stop } catch { Fail "driver download failed: $($_.Exception.Message)" }
+        if ((Get-FileSha256 $cab) -ne $sha) { Fail "driver download failed the SHA-256 check." }
+    }
+    $dir = Join-Path $env:TEMP 'lava_s91_mtk_driver'
+    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    & "$env:SystemRoot\System32\expand.exe" -F:* $cab $dir | Out-Null
+    $inf = Join-Path $dir 'android_winusb.inf'
+    if (-not (Test-Path -LiteralPath $inf)) { Fail "driver archive did not contain android_winusb.inf" }
+    $ps = Join-Path $env:TEMP 'install_lava_s91_usb_driver.ps1'
+    $lines = @(
+        '$ErrorActionPreference = "Continue"',
+        ('& pnputil.exe /add-driver "' + $inf + '" /install'),
+        '& pnputil.exe /scan-devices',
+        'Start-Sleep -Seconds 3'
+    )
+    Set-Content -LiteralPath $ps -Encoding ASCII -Value ($lines -join "`r`n")
+    Say "  a Windows UAC prompt will appear now - click YES (installs the signed MediaTek USB driver)" 'Yellow'
+    try { Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ps -Wait | Out-Null } catch { Fail "The driver install was cancelled at the UAC prompt. Run the script again and click Yes." }
+    Start-Sleep -Seconds 2
 }
 
 function Ensure-Fastboot {
-    if (-not (Test-Path -LiteralPath $script:Usbipd)) { Fail "usbipd-win not found at $($script:Usbipd). Install it (winget install dorssel.usbipd-win) or pass -UsbipdPath <exe>." }
-    $line = $null
-    $end = (Get-Date).AddSeconds(90)
+    # waits for the tablet's fastboot interface (VID 0E8D PID 201C); installs the driver on first use
+    $end = (Get-Date).AddSeconds(15)
     while ((Get-Date) -lt $end) {
-        $line = Get-FastbootLine
-        if ($line) { break }
-        Start-Sleep -Milliseconds 800
-    }
-    if (-not $line) { Fail "Tablet fastboot interface (0e8d:201c) did not appear in usbipd list within 90 s." }
-    if ($line -match 'Not shared') {
-        $busid = ($line.Trim() -split '\s+')[0]
-        Say "  usbipd: binding $busid (needs admin - accept the Windows UAC prompt)..." 'Yellow'
-        $s = Join-Path $env:TEMP 'usbipd_bind_once.ps1'
-        Set-Content -LiteralPath $s -Encoding ASCII -Value ("& '" + $script:Usbipd + "' bind --busid " + $busid)
-        Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $s -Wait
-        Start-Sleep -Seconds 1
-        $line = Get-FastbootLine
-        if (-not $line) { Fail "usbipd bind did not work." }
-        if ($line -match 'Not shared') { Fail "usbipd bind did not complete (UAC prompt cancelled?). Run again and accept the UAC prompt." }
-    }
-    $busid = ($line.Trim() -split '\s+')[0]
-    $a = (& $script:Usbipd attach --wsl --busid $busid 2>&1) -join "`n"
-    Start-Sleep -Seconds 2
-    for ($i = 0; $i -lt 15; $i++) {
-        $o = WslFb devices
+        $o = Fb devices
         if ($o -match 'fastboot') { return }
         Start-Sleep -Milliseconds 900
     }
-    Fail "WSL fastboot cannot see the device after usbipd attach. ($a)"
+    Say "  Windows does not see the tablet's fastboot interface yet - installing the USB driver..." 'Yellow'
+    Install-FastbootDriver
+    $end = (Get-Date).AddSeconds(45)
+    while ((Get-Date) -lt $end) {
+        $o = Fb devices
+        if ($o -match 'fastboot') { return }
+        Start-Sleep -Milliseconds 900
+    }
+    Fail "fastboot still cannot see the tablet. Check the USB cable, re-enter the bootloader (turn the tablet off, then hold Power + Volume Up and pick the bootloader option), then run the script again."
 }
 
 # ---------- device-side script runners ----------
@@ -313,8 +356,8 @@ function Run-MagiskScript([string]$content) {
 # ---------- DirtyFrag (KernelSU) flow ----------
 
 function Invoke-DirtyFragKsu {
-    $apkDf  = Join-Path $scriptDir 'DirtyFrag-v1.19.apk'
-    $apkKsu = Join-Path $scriptDir 'KernelSU_v3.3.2-release.apk'
+    $apkDf  = Ensure-Dep 'DirtyFrag-v1.19.apk'
+    $apkKsu = Ensure-Dep 'KernelSU_v3.3.2-release.apk'
     Say "Installing DirtyFrag + KernelSU..."
     $o = (AdbText install -r $apkDf).Trim()
     if ($o -notmatch 'Success') { Fail "adb install DirtyFrag failed: $o" }
@@ -469,7 +512,7 @@ function Grant-MagiskShell {
 }
 
 function Invoke-MagiskPatch([string]$stockLocalWin, [string]$patchedOutWin) {
-    $apk = Join-Path $scriptDir 'Magisk-v31.1.apk'
+    $apk = Ensure-Dep 'Magisk-v31.1.apk'
     Say "Installing Magisk app..."
     $o = (AdbText install -r $apk).Trim()
     if ($o -notmatch 'Success') { Fail "adb install Magisk failed: $o" }
@@ -551,18 +594,12 @@ sha256sum /data/local/tmp/init_boot_a_stock.img /data/local/tmp/init_boot_b_stoc
 #  MAIN
 # =====================================================================
 
-# ---------- locate adb ----------
-$adbCandidates = @()
-if ($AdbPath) { $adbCandidates += $AdbPath }
-$adbCandidates += (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe')
-$adbCandidates += (Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk\platform-tools\adb.exe')
-$g = Get-Command adb.exe -ErrorAction SilentlyContinue
-if ($g) { $adbCandidates += $g.Source }
-foreach ($c in $adbCandidates) {
-    if ($c -and (Test-Path -LiteralPath $c)) { $script:AdbExe = $c; break }
-}
-if (-not $script:AdbExe) { Fail "adb.exe not found. Install Android Platform Tools or pass -AdbPath <path>." }
+# ---------- locate/download adb + fastboot ----------
+$script:AdbExe = Ensure-PlatformTools
+$script:FastbootExe = Join-Path (Split-Path -Parent $script:AdbExe) 'fastboot.exe'
+if (-not (Test-Path -LiteralPath $script:FastbootExe)) { Fail "fastboot.exe not found next to adb.exe: $($script:FastbootExe)" }
 Say "adb: $($script:AdbExe)"
+Say "fastboot: $($script:FastbootExe)"
 & $script:AdbExe start-server *> $null
 
 # ---------- Phase 0: wait for the tablet ----------
@@ -632,19 +669,19 @@ Start-Sleep -Seconds 4
 Ensure-Fastboot
 
 Say "Sending fastboot oem unlock..."
-$o = WslFb oem unlock
+$o = Fb oem unlock
 Say $o
 if ($o -notmatch 'OKAY|Finished') {
     Say "  oem unlock not accepted, trying flashing unlock..." 'Yellow'
-    $o = WslFb flashing unlock
+    $o = Fb flashing unlock
     Say $o
 }
 Start-Sleep -Seconds 2
-$u = WslFb getvar unlocked
+$u = Fb getvar unlocked
 Say $u
 if ($u -notmatch 'unlocked:\s*yes') { Fail "Bootloader did not unlock (getvar unlocked: $u). Nothing else was changed." }
 Say "  bootloader UNLOCKED - data wipes now..." 'Green'
-$r = WslFb reboot
+$r = Fb reboot
 Start-Sleep -Seconds 5
 
 # ---------- Phase 3: user completes the post-wipe setup OFFLINE ----------
@@ -693,10 +730,10 @@ Say "Rebooting to bootloader to flash Magisk-patched init_boot_$($script:Slot)..
 Adb reboot bootloader | Out-Null
 Start-Sleep -Seconds 4
 Ensure-Fastboot
-$o = WslFb flash ("init_boot_" + $script:Slot) (To-WslPath $patchedLocal)
+$o = Fb flash ("init_boot_" + $script:Slot) $patchedLocal
 Say $o
 if ($o -notmatch 'OKAY|Finished' -or $o -match 'FAILED') { Fail "Flash of Magisk-patched init_boot failed: $o" }
-$r = WslFb reboot
+$r = Fb reboot
 Start-Sleep -Seconds 8
 if (-not (Wait-AndroidBooted 120)) { Fail "Tablet did not boot after flashing Magisk-patched init_boot." }
 Start-Sleep -Seconds 3
@@ -754,10 +791,10 @@ Say "Rebooting to bootloader to flash hook_init_boot.img..."
 Adb reboot bootloader | Out-Null
 Start-Sleep -Seconds 4
 Ensure-Fastboot
-$o = WslFb flash ("init_boot_" + $script:Slot) (To-WslPath $hookLocal)
+$o = Fb flash ("init_boot_" + $script:Slot) $hookLocal
 Say $o
 if ($o -notmatch 'OKAY|Finished' -or $o -match 'FAILED') { Fail "Flash of hook init_boot failed: $o" }
-$r = WslFb reboot
+$r = Fb reboot
 Start-Sleep -Seconds 8
 if (-not (Wait-AndroidBooted 120)) { Fail "Tablet did not boot after flashing the hook image." }
 Start-Sleep -Seconds 6

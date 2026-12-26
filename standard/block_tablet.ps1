@@ -32,6 +32,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
 try {
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
     $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -74,6 +75,55 @@ function AdbPush([string]$local, [string]$remote) {
 function Write-Sh([string]$path, [string]$text) {
     $t = $text -replace "`r`n", "`n"
     [System.IO.File]::WriteAllText($path, $t, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+
+# ---------- tools & dependencies (downloaded automatically, SHA-256 verified) ----------
+
+$script:Deps = @{
+    'DirtyFrag-v1.19.apk'         = @('https://github.com/mitschud/DirtyFrag/releases/download/v1.19/DirtyFrag-v1.19.apk', 'c764fc7e653b0a3fd770a6f42e6363650b4aa1f5e1f09702f25ab18b087972f4')
+    'KernelSU_v3.3.2-release.apk' = @('https://github.com/tiann/KernelSU/releases/download/v3.3.2/KernelSU_v3.3.2_32767-release.apk', '6ec8cf9be90b88328e9298702b43be42c1d12f8843c34dddf8de6bee38115790')
+    'Magisk-v31.1.apk'            = @('https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk', '89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7')
+}
+
+function Get-FileSha256([string]$path) {
+    return (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLower()
+}
+
+function Ensure-Dep([string]$name) {
+    $dest = Join-Path $scriptDir $name
+    if (-not $script:Deps.ContainsKey($name)) { Fail "internal error: unknown dependency $name" }
+    $meta = $script:Deps[$name]
+    if (Test-Path -LiteralPath $dest) {
+        if ((Get-FileSha256 $dest) -eq $meta[1]) { return $dest }
+        Say "  $name has an unexpected hash - downloading it again..." 'Yellow'
+    }
+    Say "Downloading $name ..."
+    try { Invoke-WebRequest -Uri $meta[0] -OutFile $dest -UseBasicParsing -ErrorAction Stop } catch { Fail "download of $name failed: $($_.Exception.Message)" }
+    if ((Get-FileSha256 $dest) -ne $meta[1]) { Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue; Fail "$name failed the SHA-256 check - run the script again (internet problem?)." }
+    return $dest
+}
+
+function Ensure-PlatformTools {
+    # finds adb.exe on this PC; if there is none, downloads Android platform-tools into <script>\tools\
+    $cands = @()
+    if ($AdbPath) { $cands += $AdbPath }
+    $cands += (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe')
+    $cands += (Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk\platform-tools\adb.exe')
+    $g = Get-Command adb.exe -ErrorAction SilentlyContinue
+    if ($g) { $cands += $g.Source }
+    foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
+    $toolsDir = Join-Path $scriptDir 'tools'
+    $adbExe = Join-Path $toolsDir 'platform-tools\adb.exe'
+    if (-not (Test-Path -LiteralPath $adbExe)) {
+        Say "Android platform-tools (adb) not found on this PC - downloading (~10 MB)..."
+        New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+        $zip = Join-Path $env:TEMP 'platform-tools-latest-windows.zip'
+        try { Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip' -OutFile $zip -UseBasicParsing -ErrorAction Stop } catch { Fail "platform-tools download failed: $($_.Exception.Message)" }
+        try { Expand-Archive -LiteralPath $zip -DestinationPath $toolsDir -Force -ErrorAction Stop } catch { Fail "platform-tools extract failed: $($_.Exception.Message)" }
+    }
+    if (-not (Test-Path -LiteralPath $adbExe)) { Fail "platform-tools download did not produce adb.exe." }
+    return $adbExe
 }
 
 # ---------- UI automation helpers (uiautomator dump + input tap) ----------
@@ -167,16 +217,7 @@ function Get-State {
 # =====================================================================
 #  1. locate adb, wait for exactly one authorized tablet
 # =====================================================================
-$adbCandidates = @()
-if ($AdbPath) { $adbCandidates += $AdbPath }
-$adbCandidates += (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe')
-$adbCandidates += (Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk\platform-tools\adb.exe')
-$g = Get-Command adb.exe -ErrorAction SilentlyContinue
-if ($g) { $adbCandidates += $g.Source }
-foreach ($c in $adbCandidates) {
-    if ($c -and (Test-Path -LiteralPath $c)) { $script:AdbExe = $c; break }
-}
-if (-not $script:AdbExe) { Fail "adb.exe not found. Install Android Platform Tools, or run: block_tablet.ps1 -AdbPath <full path to adb.exe>" }
+$script:AdbExe = Ensure-PlatformTools
 Say "adb: $($script:AdbExe)"
 & $script:AdbExe start-server *> $null
 
@@ -291,11 +332,8 @@ if (-not $NoDebloat) {
 # =====================================================================
 #  5. install DirtyFrag + KernelSU, run the exploit
 # =====================================================================
-$apkDf  = Join-Path $scriptDir 'DirtyFrag-v1.19.apk'
-$apkKsu = Join-Path $scriptDir 'KernelSU_v3.3.2-release.apk'
-foreach ($a in @($apkDf, $apkKsu)) {
-    if (-not (Test-Path -LiteralPath $a)) { Fail "Missing file: $a (keep the APKs in the same folder as this script)." }
-}
+$apkDf  = Ensure-Dep 'DirtyFrag-v1.19.apk'
+$apkKsu = Ensure-Dep 'KernelSU_v3.3.2-release.apk'
 Say "Installing DirtyFrag + KernelSU..."
 $o = (AdbText install -r $apkDf).Trim()
 if ($o -notmatch 'Success') { Fail "adb install DirtyFrag failed: $o" }

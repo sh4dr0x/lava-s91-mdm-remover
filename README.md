@@ -53,19 +53,22 @@ without the government apps. After that the script does everything on its own.
 
 ### 1️⃣ Wipe the tablet
 
-1. Turn the tablet **completely off** (hold **Power** → **Power off**).
-2. Hold **Volume Up + Power** together. When the LAVA logo appears, let go of Power and keep holding
-   Volume Up. A small **boot menu** appears (Recovery Mode / Fastboot Mode / Normal Boot).
-3. Choose **Recovery Mode** (Volume Up / Volume Down to move, **Volume Down** confirms).
-4. In the yellow **Android Recovery** menu: Volume keys move, **Power** selects.
-   Go to **Wipe data/factory reset** → confirm (**Yes**) → then **Reboot system now**.
+1. Turn the tablet **completely off**: press **Power + Volume Up once** → a small menu appears
+   (**Power off / Restart / Emergency**) → tap **Power off**.
+2. With the tablet off, hold **Volume Up + Power** together. When the LAVA logo appears, let go of
+   Power and keep holding Volume Up. A small **boot menu** appears (Recovery Mode / Fastboot Mode /
+   Normal Boot).
+3. Choose **Recovery Mode**: **Volume Up** moves the highlight, **Volume Down** selects it.
+   (No Power button is used here.)
+4. In the yellow **Android Recovery** menu use the same keys — **Volume Up** moves, **Volume Down**
+   selects. Go to **Wipe data/factory reset** → confirm (**Yes**) → then **Reboot system now**.
 
 ### 2️⃣ Start the tablet in Safe Mode
 
 The tablet starts at the welcome screen ("Hi there" / Start).
 
 1. Press **Volume Up + Power** once (together, ~1 second) → a small menu pops up with
-   **Power off / Restart / Emergency**.
+   **Power off / Restart / Emergency**. (Touch the screen from here — no Power button needed.)
 2. Put your finger on **Restart** and **long-press it** (keep your finger on it for ~2 seconds).
 3. A box asks *"Restart in safe mode?"* → tap **OK / Restart**.
 4. The tablet restarts. You should see **"Safe mode"** written in the bottom-left corner. ✅
@@ -88,8 +91,8 @@ The tablet starts at the welcome screen ("Hi there" / Start).
 
 ### 5️⃣ Restart normally
 
-Hold **Power** → tap **Restart** (a normal quick tap, not long-press). The tablet restarts into
-normal mode — "Safe mode" is gone. *(Google Play Store stays disabled — that's what we want.)*
+Press **Volume Up + Power** once → the small menu appears → tap **Restart** (a normal quick tap).
+The tablet restarts into normal mode — "Safe mode" is gone. *(Google Play Store stays disabled — that's what we want.)*
 
 ### 6️⃣ Turn on Airplane mode
 

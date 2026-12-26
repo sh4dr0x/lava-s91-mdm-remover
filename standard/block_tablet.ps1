@@ -515,7 +515,7 @@ $st = Get-State
 if (-not $st.ContainsKey('VERIFY_DONE')) { Fail "Verification script produced no output: $((Get-State) -join ' ')" }
 Say ("  verify: OWNERS={0} ZT={1} MP={2} CLOUD={3} OTA={4} UPD={5}" -f $st['OWNERS'], $st['ZT'], $st['MP'], $st['CLOUD'], $st['OTA'], $st['UPD'])
 if ($st['OWNERS'] -notmatch 'no owners') { Fail "dpm list-owners after block: $($st['OWNERS'])" }
-if ([int]$st['ZT'] -lt 2) { Fail "Zero-touch components are NOT disabled (ZT=$($st['ZT'])). The block did not apply - do NOT connect this tablet to Wi-Fi. Re-run the script; if it keeps failing tell Claude." }
+if ([int]$st['ZT'] -lt 2) { Fail "Zero-touch components are NOT disabled (ZT=$($st['ZT'])). The block did not apply - do NOT connect this tablet to Wi-Fi. Re-run the script; if it keeps failing, open an issue." }
 if ([int]$st['MP'] -lt 1) { Fail "com.android.managedprovisioning is still enabled (MP=$($st['MP'])). Block incomplete." }
 if ([int]$st['CLOUD'] -ne 0) { Fail "clouddpc is installed (CLOUD=$($st['CLOUD']))." }
 if ($st['OTA'] -ne '1') { Fail "OTA auto-update setting was not applied (OTA=$($st['OTA']))." }

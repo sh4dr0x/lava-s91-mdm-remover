@@ -1,0 +1,8 @@
+# zte_block.rc - injected into init.rc by Magisk overlay.d (init_boot ramdisk)
+on early-init
+    start zte_block
+service zte_block ${MAGISKTMP}/zte_block.sh
+    user root
+    group root
+    seclabel u:r:magisk:s0
+    oneshot

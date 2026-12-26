@@ -1,14 +1,22 @@
-# 🚫 Lava S91 (LT4901) — Government MDM Remover
+# 🖼️ Lava S91 (LT4901) — Government Wallpaper & MDM Remover
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20(no%20WSL,%20no%20Python)-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Device](https://img.shields.io/badge/device-LAVA%20S91%20%2F%20LT4901-orange)
 ![Android](https://img.shields.io/badge/Android-15-brightgreen)
 
+> ### 🔓 Can't change the government wallpaper on your tablet?
+> That **Yogi / Modi government wallpaper** on the UP-distributed tablets is locked by the
+> **Device Owner** (`Android Device Policy`) — the same government MDM that pushes the Halo spy
+> agents and takes the tablet over. This tool removes the Device Owner and the zero-touch enrolment
+> that keeps re-installing it, **and the wallpaper lock goes with it**. Set any wallpaper you want;
+> the tablet is yours.
+
 Double-click a `.bat` file and the government control on a **LAVA S91 (model LT4901)** tablet is
-removed: the **Device Owner** (`Device Policy` / Android Device Policy), the **zero-touch** enrolment
-task that keeps re-installing it, the **Tectoro Halo** agents and the **DigiShakti / Yuva Sathi /
-Infosys Springboard** apps, plus the preinstalled bloat and automatic system updates.
+removed: the locked **government wallpaper**, the **Device Owner** (`Device Policy` / Android Device
+Policy), the **zero-touch** enrolment task that keeps re-installing it, the **Tectoro Halo** agents
+and the **DigiShakti / Yuva Sathi / Infosys Springboard** apps, plus the preinstalled bloat and
+automatic system updates.
 
 Everything installs itself — **Android adb/fastboot, the USB driver, the APKs**. You only need a
 Windows PC, a USB cable and internet. No WSL, no commands, no Python.
@@ -18,10 +26,30 @@ Windows PC, a USB cable and internet. No WSL, no commands, no Python.
 
 ---
 
+## 🖼️ The locked wallpaper — why you can't change it
+
+The tablet ships enrolled in the UP government's **zero-touch MDM**. The Device Owner
+(`Android Device Policy`) holds the Android user restriction **`no_set_wallpaper`** — while that
+Device Owner is active the wallpaper picker is blocked (greyed out, or the wallpaper snaps straight
+back to the Yogi–Modi picture). It is the same Device Owner that pushes the government apps.
+
+There is no separate wallpaper app to fight. Remove the Device Owner and the restriction is gone:
+
+- **Standard mode** removes the Device Owner and the zero-touch task that re-installs it → pick your
+  wallpaper the normal way: long-press an empty spot on the home screen → **Wallpapers & style**, or
+  **Settings → Wallpaper & style** → choose a photo. It sticks.
+- **Permanent mode** does the same *and* keeps the Device Owner from ever coming back, even after a
+  factory reset → the wallpaper stays yours across resets.
+- The government picture is just the tablet's default image. Once the Device Owner is gone, changing
+  wallpaper is an ordinary wallpaper change.
+
+---
+
 ## 🤔 Pick your mode
 
 | | 🟢 **Standard** | 🔴 **Permanent** |
 |---|---|---|
+| **Change the locked govt (Yogi/Modi) wallpaper** | ✅ | ✅ |
 | Removes govt control, Halo apps, bloat | ✅ | ✅ |
 | Survives reboot / Wi-Fi / Play Store / updates | ✅ | ✅ |
 | **Survives a factory reset** | ❌ re-run the script | ✅ **fully automatic** |
@@ -115,6 +143,8 @@ Wait 2–4 minutes. The window ends with:
 Unplug. Connect Wi-Fi again and use the tablet normally. 🎉
 
 - ✅ Banking/UPI apps keep working, Netflix HD works, system updates are off, bloat is gone.
+- 🖼️ The government wallpaper is unlocked — **Settings → Wallpaper & style** (or long-press the home
+  screen → **Wallpapers & style**) → pick your own.
 - ⚠️ If you ever **factory reset** this tablet → just do steps 1–8 again (that's the trade-off).
 - If the script prints a red `!!! STOP: ...` line it tells you exactly what to do; it is safe to run again.
 
@@ -158,6 +188,8 @@ Then connect Wi-Fi in Settings normally. 🎉
 
 - **Factory reset the tablet whenever you want** — the guard runs *before* the setup wizard can even
   load and re-blocks everything automatically. No PC needed. No govt app ever installs again.
+- 🖼️ **The locked government wallpaper is gone for good** — the Device Owner restriction
+  (`no_set_wallpaper`) never comes back, so change wallpaper in Settings → Wallpaper & style.
 - Bloat apps, updates-off and the block all re-apply on every boot (a 45-second watchdog also undoes
   anything that tries to flip them back).
 - 🔓 Bootloader stays unlocked: at every boot you see an orange "device is unlocked" warning →
@@ -183,6 +215,7 @@ Then connect Wi-Fi in Settings normally. 🎉
 | Script says `Device Owner appeared after unlock/setup` | You connected Wi-Fi during the setup wizard → factory reset, complete setup **offline** (Skip), run again |
 | `fastboot still cannot see the tablet` | Another USB port / cable; the driver install UAC was cancelled → run again and click Yes |
 | Script stops with `!!! STOP:` | It tells you the reason; fix it and run the same `.bat` again (safe to re-run) |
+| Wallpaper is still locked / "Change wallpaper" greyed out | The Device Owner is still active → run the script. After `SUCCESS` the restriction is gone (Settings → Wallpaper & style). In Standard mode, if the lock returns after a reset, redo the Safe-Mode steps and run the script again |
 | Everything looks fine but I want proof | After Standard: Settings → Security → Device admin apps is empty. After Permanent: same, plus the hook log is at `/data/local/tmp/zte_block.log` |
 
 A log of the last run is saved next to the script as `last-run-<serial>.log`.
@@ -195,7 +228,9 @@ The tablet is enrolled via **Google zero-touch enrollment**: its serial/IMEI is 
 Tectoro **Halo** enterprise on the Android Management API. On every first boot / factory reset the
 setup wizard checks in with Google, downloads **Android Device Policy**
 (`com.google.android.apps.work.clouddpc`) and makes it **Device Owner** before setup finishes; the
-EMM then pushes the Halo agents and the government apps.
+EMM then pushes the Halo agents and the government apps. The Device Owner also holds the
+`no_set_wallpaper` user restriction — that is what locks the Yogi/Modi wallpaper. Both modes below
+remove the Device Owner, so the restriction goes with it.
 
 - **Standard** uses a temporary root ([DirtyFrag](https://github.com/mitschud/DirtyFrag), CVE-2026-43284,
   gone on reboot) to disable the two zero-touch components in Google Play Services
